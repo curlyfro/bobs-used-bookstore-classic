@@ -14,10 +14,10 @@ namespace Bookstore.Domain.Customers
 
         public string FullName => $"{FirstName} {LastName}";
 
-        public string Email { get; set; }
+        public string? Email { get; set; }
 
         public DateTime? DateOfBirth { get; set; }
 
-        public string Phone { get; set; }
+        public string? Phone { get; set; }
     }
 }

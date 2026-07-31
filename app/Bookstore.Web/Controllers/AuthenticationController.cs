@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
@@ -13,6 +14,14 @@ using BobsBookstoreClassic.Data;
 
 namespace Bookstore.Web.Controllers
 {
+    // The global AuthorizeFilter registered in Program.cs makes authentication the default for
+    // every action. This controller is the sign-in and sign-out entry point, so it must stay
+    // reachable anonymously: an unauthenticated user is the only one who ever follows the
+    // "Log in" link to /Authentication/Login. Without this attribute the filter denies that
+    // request and issues a challenge for the very sign-in flow the user is trying to start.
+    // Local mode hides the defect because LocalAuthenticationMiddleware short-circuits
+    // /Authentication/Login before MVC ever runs, so the filter is never evaluated there.
+    [AllowAnonymous]
     public class AuthenticationController : Controller
     {
         private readonly IBookstoreConfiguration _bookstoreConfiguration;

@@ -16,20 +16,22 @@ namespace Bookstore.Web.Helpers
     {
         private RequestDelegate _next = null;
         private const string UserId = "FB6135C7-1464-4A72-B74E-4B63D343DD09";
-        private readonly ICustomerService _customerService;
 
-        public LocalAuthenticationMiddleware(RequestDelegate next, ICustomerService customerService)
+        public LocalAuthenticationMiddleware(RequestDelegate next)
         {
-            _customerService = customerService;
             _next = next;
         }
 
-        public async Task Invoke(HttpContext context)
+        // ICustomerService is resolved per request via method injection. It is registered
+        // InstancePerLifetimeScope and depends on the scoped ApplicationDbContext; middleware
+        // instances are singletons, so constructor injection would capture one DbContext for
+        // the process lifetime and share it across concurrent requests.
+        public async Task Invoke(HttpContext context, ICustomerService customerService)
         {
             if (context.Request.Path.Value.StartsWith("/Authentication/Login"))
             {
                 CreateClaimsPrincipal(context);
-                await SaveCustomerDetailsAsync(context);
+                await SaveCustomerDetailsAsync(context, customerService);
                 context.Response.Cookies.Append("LocalAuthentication", "true", new CookieOptions
                 {
                     Expires = DateTime.Now.AddDays(1)
@@ -39,7 +41,7 @@ namespace Bookstore.Web.Helpers
             else if (context.Request.Cookies["LocalAuthentication"] != null)
             {
                 CreateClaimsPrincipal(context);
-                await SaveCustomerDetailsAsync(context);
+                await SaveCustomerDetailsAsync(context, customerService);
                 await _next.Invoke(context);
             }
             else
@@ -59,11 +61,11 @@ namespace Bookstore.Web.Helpers
             context.User = new ClaimsPrincipal(identity);
         }
 
-        private async Task SaveCustomerDetailsAsync(HttpContext context)
+        private static async Task SaveCustomerDetailsAsync(HttpContext context, ICustomerService customerService)
         {
             var identity = (ClaimsIdentity)context.User.Identity;
             var dto = new CreateOrUpdateCustomerDto(identity.FindFirst("nameidentifier").Value, identity.Name, identity.FindFirst("given_name").Value, identity.FindFirst("family_name").Value);
-            await _customerService.CreateOrUpdateCustomerAsync(dto);
+            await customerService.CreateOrUpdateCustomerAsync(dto);
         }
     }
 }

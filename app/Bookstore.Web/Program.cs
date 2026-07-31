@@ -22,6 +22,7 @@ using Bookstore.Domain.ReferenceData;
 using Bookstore.Web.Helpers;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using NLog;
@@ -166,9 +167,38 @@ builder.Services.AddControllersWithViews(options =>
 builder.Services.AddHttpContextAccessor();
 
 // ──────────────────────────────────────────────────────────────────────────────
+// Forwarded headers — the app runs behind an Application Load Balancer in ECS,
+// which terminates TLS. Without this, UseHttpsRedirection sees the internal
+// HTTP scheme and redirects a request the ALB has already served over HTTPS,
+// producing a redirect loop.
+//
+// SECURITY: clearing KnownIPNetworks and KnownProxies makes the app accept
+// X-Forwarded-* headers from ANY source. That is safe here ONLY because the
+// container is not directly internet-reachable — it sits in a private subnet
+// behind the ALB, so the only client that can set these headers is the ALB
+// itself. Do NOT copy this pattern into a topology where the app can be
+// reached directly, as it would allow a caller to spoof the scheme and
+// client IP. The ALB address is not known ahead of time, which is why the
+// lists are cleared rather than populated.
+// ──────────────────────────────────────────────────────────────────────────────
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+
+    // KnownIPNetworks replaces the obsolete KnownNetworks on net10.0.
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
+// ──────────────────────────────────────────────────────────────────────────────
 // Build the app
 // ──────────────────────────────────────────────────────────────────────────────
 var app = builder.Build();
+
+// Must be the first middleware: it rewrites the request scheme and remote IP
+// from the ALB's X-Forwarded-* headers. Anything that inspects the scheme —
+// UseHttpsRedirection and UseHsts below — has to run after this.
+app.UseForwardedHeaders();
 
 if (!app.Environment.IsDevelopment())
 {
@@ -180,15 +210,20 @@ app.UseHttpsRedirection();
 app.UseStaticFiles();
 app.UseRouting();
 
-app.UseAuthentication();
-app.UseAuthorization();
-
-// Local authentication middleware — inserted after UseAuthentication so it can
-// set the principal for local development without Cognito.
+// Local authentication middleware — stands in for Cognito when running locally
+// by assigning context.User directly. It MUST run before UseAuthentication and
+// UseAuthorization: those middlewares read the principal off the context, so a
+// principal assigned after them is never seen by the auth pipeline. Registered
+// later, it only appeared to work because the global AuthorizeFilter is an MVC
+// filter evaluated during endpoint execution; any endpoint carrying [Authorize]
+// metadata is evaluated by UseAuthorization itself and would be denied.
 if (app.Configuration["Services:Authentication"] != "aws")
 {
     app.UseMiddleware<LocalAuthenticationMiddleware>();
 }
+
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapControllerRoute(
     name: "default",

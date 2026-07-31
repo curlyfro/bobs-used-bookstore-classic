@@ -1,0 +1,17 @@
+## Build output
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+*.user
+
+## Visual Studio / Rider / VS Code
+.vs/
+.idea/
+*.suo
+
+## CDK
+cdk.out/
+
+## Local scratch build/test logs
+_task*_*.txt

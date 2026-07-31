@@ -25,14 +25,35 @@ namespace BobsBookstoreClassic.Data
 
         public BookstoreConfiguration(IConfiguration configuration)
         {
-            // Load app settings from IConfiguration (equivalent to AppSettings section)
-            var appSettingsSection = configuration.GetSection("AppSettings");
-            foreach (var child in appSettingsSection.GetChildren())
+            // Flatten the whole configuration tree into the slash-delimited key space used by
+            // the SSM parameter loader in Program.cs, which strips the /BobsBookstore/ root and
+            // calls AddSetting with keys such as "Authentication/Cognito/LocalClientId" and
+            // "Files/BucketName". Mapping ':' to '/' makes JSON and SSM converge on one key
+            // space, so callers need no knowledge of where a value came from.
+            foreach (var kvp in configuration.AsEnumerable())
             {
+                if (kvp.Value is null) continue;
+
+                _appSettings[kvp.Key.Replace(':', '/')] = kvp.Value;
+            }
+
+            // Retain the legacy AppSettings section read for backward compatibility. Keys here
+            // are stored unqualified, exactly as before.
+            foreach (var child in configuration.GetSection("AppSettings").GetChildren())
+            {
+                if (child.Value is null) continue;
+
                 _appSettings[child.Key] = child.Value;
-                if (Environment.GetEnvironmentVariable(child.Key) != null)
+            }
+
+            // Environment variables take precedence over configuration files, matching the
+            // prior behavior, and now applied uniformly across every flattened key.
+            foreach (var key in _appSettings.Keys.ToList())
+            {
+                var fromEnvironment = Environment.GetEnvironmentVariable(key);
+                if (fromEnvironment is not null)
                 {
-                    _appSettings[child.Key] = Environment.GetEnvironmentVariable(child.Key);
+                    _appSettings[key] = fromEnvironment;
                 }
             }
 
@@ -51,12 +72,17 @@ namespace BobsBookstoreClassic.Data
 
         public string GetSetting(string key)
         {
-            return _appSettings[key];
+            if (!_appSettings.TryGetValue(key, out var value))
+            {
+                throw new ConfigurationKeyNotFoundException(key, _appSettings.Keys);
+            }
+
+            return value;
         }
 
         public T GetSetting<T>(string key)
         {
-            var value = _appSettings[key];
+            var value = GetSetting(key);
             return (T)Convert.ChangeType(value, typeof(T));
         }
 
@@ -67,7 +93,12 @@ namespace BobsBookstoreClassic.Data
 
         public string GetConnectionString(string key)
         {
-            return _connectionStrings[key];
+            if (!_connectionStrings.TryGetValue(key, out var value))
+            {
+                throw new ConfigurationKeyNotFoundException(key, _connectionStrings.Keys);
+            }
+
+            return value;
         }
     }
 }
