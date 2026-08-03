@@ -246,7 +246,7 @@ static void ConfigureNLog(IConfiguration configuration)
     }
     else
     {
-        loggingTarget = new DebuggerTarget();
+        loggingTarget = new NLog.Targets.ConsoleTarget("console") { Layout = "${longdate} ${level:uppercase=true} ${logger} ${message} ${exception:format=tostring}" };
     }
 
     config.AddTarget("logging", loggingTarget);

@@ -1,7 +1,16 @@
-.git/
+.git
+.gitmodules
+.gitignore
 .github/
 .vs/
+.kiro/
 cdk.out/
 media/
 **/[Bb]in/
 **/[Oo]bj/
+app/Bookstore.Cdk/
+app/Bookstore.Tests/
+Dockerfile
+DOCKER.md
+README.md
+*.md
